@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>곰준희 키우기 (초간단)</title>
+  <style>
+    html, body { margin:0; padding:0; height:100%; background:#111; }
+    #game { width:100%; height:100%; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+
+  <!-- Phaser CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <script>
+    const VW = Math.min(window.innerWidth, 520);
+    const VH = Math.min(window.innerHeight, 860);
+
+    // ======= 초간단 밸런스 =======
+    const state = {
+      stage: 1,
+      level: 1,
+      exp: 0,
+      expNeed: 5,
+      atk: 1,
+      autoHitMs: 1000,   // 1초마다 자동공격
+      tapBonus: 1        // 탭 추가공격(선택)
+    };
+
+    // 적: 이름/키/HP 기본값
+    const enemyTable = [
+      { name: "개미",   key: "ant",    baseHp: 3  },
+      { name: "개",     key: "dog",    baseHp: 6  },
+      { name: "늑대",   key: "wolf",   baseHp: 10 },
+      { name: "곰",     key: "bear2",  baseHp: 15 },
+      { name: "용",     key: "dragon", baseHp: 25 }
+    ];
+
+    // 스테이지가 6 이상이면 목록을 반복하되 HP만 누적 증가
+    function getEnemyForStage(stage) {
+      const idx = (stage - 1) % enemyTable.length;
+      const loop = Math.floor((stage - 1) / enemyTable.length); // 몇 바퀴 돌았는지
+      const e = enemyTable[idx];
+      // HP 증가: 바퀴마다 +40%, 스테이지마다 약간씩
+      const hp = Math.round(e.baseHp * (1 + loop * 0.4) + (stage - 1) * 1);
+      return { ...e, hp };
+    }
+
+    // ======= SVG 이미지(내장) =======
+    const svg = {
+      bear: `
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="none"/>
+  <circle cx="52" cy="50" r="18" fill="#b8895b"/>
+  <circle cx="108" cy="50" r="18" fill="#b8895b"/>
+  <circle cx="80" cy="86" r="52" fill="#c49a6c"/>
+  <circle cx="62" cy="78" r="6" fill="#000"/>
+  <circle cx="98" cy="78" r="6" fill="#000"/>
+  <ellipse cx="80" cy="100" rx="12" ry="10" fill="#000"/>
+  <path d="M72 112 Q80 120 88 112" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/>
+</svg>`,
+      ant: `
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="none"/>
+  <circle cx="55" cy="85" r="16" fill="#333"/>
+  <circle cx="80" cy="85" r="18" fill="#222"/>
+  <circle cx="108" cy="85" r="14" fill="#333"/>
+  <circle cx="122" cy="78" r="6" fill="#111"/>
+  <path d="M122 72 Q118 58 110 50" stroke="#111" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <path d="M126 72 Q130 58 138 50" stroke="#111" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <g stroke="#111" stroke-width="6" stroke-linecap="round">
+    <path d="M70 96 L56 110"/><path d="M70 96 L56 100"/>
+    <path d="M90 96 L104 110"/><path d="M90 96 L104 100"/>
+    <path d="M80 98 L68 120"/><path d="M80 98 L92 120"/>
+  </g>
+</svg>`,
+      dog: `
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="none"/>
+  <circle cx="80" cy="90" r="46" fill="#d2a679"/>
+  <path d="M45 72 Q35 95 52 112" fill="#b5835a"/>
+  <path d="M115 72 Q125 95 108 112" fill="#b5835a"/>
+  <circle cx="64" cy="88" r="6" fill="#000"/>
+  <circle cx="96" cy="88" r="6" fill="#000"/>
+  <ellipse cx="80" cy="104" rx="12" ry="9" fill="#000"/>
+  <path d="M72 116 Q80 124 88 116" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/>
+</svg>`,
+      wolf: `
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="none"/>
+  <path d="M40 70 L60 40 L80 62 L100 40 L120 70 L120 120 Q80 140 40 120 Z" fill="#8b95a1"/>
+  <circle cx="65" cy="90" r="6" fill="#000"/>
+  <circle cx="95" cy="90" r="6" fill="#000"/>
+  <path d="M80 100 L72 110 L88 110 Z" fill="#000"/>
+  <path d="M60 114 Q80 126 100 114" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/>
+</svg>`,
+      bear2: `
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="none"/>
+  <circle cx="52" cy="50" r="18" fill="#7c5a3a"/>
+  <circle cx="108" cy="50" r="18" fill="#7c5a3a"/>
+  <circle cx="80" cy="86" r="52" fill="#8b6b4c"/>
+  <circle cx="62" cy="78" r="6" fill="#000"/>
+  <circle cx="98" cy="78" r="6" fill="#000"/>
+  <ellipse cx="80" cy="100" rx="12" ry="10" fill="#000"/>
+  <path d="M72 112 Q80 120 88 112" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/>
+</svg>`,
+      dragon: `
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="none"/>
+  <path d="M42 110 Q50 70 80 62 Q110 54 118 88 Q124 112 102 124 Q80 136 58 126 Q44 120 42 110 Z" fill="#4db36a"/>
+  <path d="M80 62 Q72 44 56 40 Q66 56 62 70" fill="#3a8e52"/>
+  <path d="M118 88 Q140 80 148 64 Q132 74 126 92" fill="#3a8e52"/>
+  <circle cx="74" cy="86" r="6" fill="#000"/>
+  <circle cx="96" cy="86" r="6" fill="#000"/>
+  <path d="M80 98 Q88 106 96 98" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <path d="M66 104 Q80 116 94 104" stroke="#1d5f33" stroke-width="6" fill="none" stroke-linecap="round"/>
+</svg>`
+    };
+
+    function svgUrl(s) {
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s.trim());
+    }
+
+    class MainScene extends Phaser.Scene {
+      constructor() { super("main"); }
+
+      preload() {
+        this.load.svg("bear",   svgUrl(svg.bear),   { width: 160, height: 160 });
+        this.load.svg("ant",    svgUrl(svg.ant),    { width: 160, height: 160 });
+        this.load.svg("dog",    svgUrl(svg.dog),    { width: 160, height: 160 });
+        this.load.svg("wolf",   svgUrl(svg.wolf),   { width: 160, height: 160 });
+        this.load.svg("bear2",  svgUrl(svg.bear2),  { width: 160, height: 160 });
+        this.load.svg("dragon", svgUrl(svg.dragon), { width: 160, height: 160 });
+      }
+
+      create() {
+        // 배경
+        this.add.rectangle(VW/2, VH/2, VW, VH, 0x111111);
+
+        // UI
+        const uiStyle1 = { fontFamily:"sans-serif", fontSize:"20px", color:"#fff" };
+        const uiStyle2 = { fontFamily:"sans-serif", fontSize:"16px", color:"#ddd" };
+        this.tLevel = this.add.text(16, 14, "", uiStyle1);
+        this.tExp   = this.add.text(16, 42, "", uiStyle2);
+        this.tStage = this.add.text(16, 66, "", uiStyle2);
+
+        // 캐릭터/적
+        this.player = this.add.image(VW*0.3, VH*0.55, "bear").setScale(0.55);
+        this.enemy  = this.add.image(VW*0.7, VH*0.55, "ant").setScale(0.55);
+
+        // HP 바(아주 단순)
+        this.hpBack = this.add.rectangle(VW*0.7, VH*0.38, 180, 16, 0x333333).setOrigin(0.5);
+        this.hpBar  = this.add.rectangle(VW*0.7, VH*0.38, 180, 16, 0x77ff77).setOrigin(0.5);
+
+        this.enemyName = this.add.text(VW*0.7, VH*0.41, "", { fontFamily:"sans-serif", fontSize:"16px", color:"#aaa" }).setOrigin(0.5);
+
+        // 데미지 팝업
+        this.dmgText = this.add.text(0, 0, "", { fontFamily:"sans-serif", fontSize:"18px", color:"#ffd54a" })
+          .setVisible(false);
+
+        // 탭으로 추가 공격(전체 화면 터치)
+        this.input.on("pointerdown", () => {
+          this.hitEnemy(state.tapBonus, true);
+        });
+
+        // 첫 적 생성
+        this.spawnEnemy();
+
+        // 자동 공격 타이머
+        this.autoTimer = this.time.addEvent({
+          delay: state.autoHitMs,
+          loop: true,
+          callback: () => this.hitEnemy(state.atk, false)
+        });
+
+        this.refreshUI();
+      }
+
+      refreshUI() {
+        this.tLevel.setText(`레벨: ${state.level}  (공격력 ${state.atk})`);
+        this.tExp.setText(`EXP: ${state.exp} / ${state.expNeed}`);
+        this.tStage.setText(`스테이지: ${state.stage}`);
+      }
+
+      spawnEnemy() {
+        this.curEnemy = getEnemyForStage(state.stage);
+        this.enemy.setTexture(this.curEnemy.key);
+        this.enemyName.setText(`${this.curEnemy.name}  HP ${this.curEnemy.hp}`);
+        this.enemyHp = this.curEnemy.hp;
+        this.enemyHpMax = this.curEnemy.hp;
+
+        // 살짝 등장 모션
+        this.enemy.setScale(0.50);
+        this.tweens.add({
+          targets: this.enemy,
+          scale: 0.60,
+          duration: 180,
+          yoyo: true,
+          ease: "Sine.easeInOut"
+        });
+        this.updateHpBar();
+      }
+
+      updateHpBar() {
+        const w = 180;
+        const ratio = Math.max(0, this.enemyHp / this.enemyHpMax);
+        this.hpBar.width = Math.max(0, w * ratio);
+        // HP가 줄어들면 가운데 정렬 깨지므로 origin 보정
+        this.hpBar.setOrigin(0.5);
+        this.hpBar.x = this.hpBack.x - (w - this.hpBar.width)/2;
+      }
+
+      hitEnemy(dmg, isTap) {
+        if (this.enemyHp <= 0) return;
+
+        this.enemyHp -= dmg;
+
+        // 흔들림
+        this.tweens.add({
+          targets: this.enemy,
+          x: { from: this.enemy.x - 6, to: this.enemy.x + 6 },
+          duration: 60,
+          yoyo: true,
+          repeat: 1,
+          onComplete: () => { this.enemy.x = VW*0.7; }
+        });
+
+        // 데미지 팝업
+        this.dmgText.setText(`-${dmg}${isTap ? "!" : ""}`);
+        this.dmgText.setPosition(this.enemy.x - 10, this.enemy.y - 90);
+        this.dmgText.setVisible(true).setAlpha(1);
+        this.tweens.add({
+          targets: this.dmgText,
+          y: this.dmgText.y - 18,
+          alpha: 0,
+          duration: 380,
+          ease: "Cubic.easeOut",
+          onComplete: () => this.dmgText.setVisible(false)
+        });
+
+        if (this.enemyHp <= 0) {
+          this.enemyHp = 0;
+          this.updateHpBar();
+          this.onKill();
+          return;
+        }
+
+        this.enemyName.setText(`${this.curEnemy.name}  HP ${this.enemyHp}`);
+        this.updateHpBar();
+      }
+
+      onKill() {
+        // 처치 이펙트(축소)
+        this.tweens.add({
+          targets: this.enemy,
+          scale: 0.2,
+          alpha: 0.2,
+          duration: 140,
+          ease: "Cubic.easeIn",
+          onComplete: () => {
+            this.enemy.setAlpha(1);
+            this.enemy.setScale(0.55);
+          }
+        });
+
+        // EXP +1
+        state.exp += 1;
+
+        // 레벨업 체크(고정 5)
+        if (state.exp >= state.expNeed) {
+          state.exp = 0;
+          state.level += 1;
+          state.atk += 1;
+
+          // 레벨업 텍스트
+          const msg = this.add.text(VW/2, 120, `LEVEL UP!  ${state.level}`, {
+            fontFamily:"sans-serif", fontSize:"28px", color:"#7CFF7A"
+          }).setOrigin(0.5);
+
+          this.tweens.add({
+            targets: msg,
+            y: msg.y - 18,
+            alpha: 0,
+            duration: 700,
+            ease: "Cubic.easeOut",
+            onComplete: () => msg.destroy()
+          });
+
+          // 곰준희도 살짝 커졌다 줄어드는 느낌
+          this.tweens.add({
+            targets: this.player,
+            scale: 0.62,
+            duration: 160,
+            yoyo: true,
+            ease: "Sine.easeInOut"
+          });
+        }
+
+        // 다음 스테이지
+        state.stage += 1;
+        this.refreshUI();
+
+        // 짧게 쉬었다가 새 적
+        this.time.delayedCall(220, () => {
+          this.spawnEnemy();
+          this.enemyName.setText(`${this.curEnemy.name}  HP ${this.enemyHp}`);
+          this.refreshUI();
+        });
+      }
+    }
+
+    const config = {
+      type: Phaser.AUTO,
+      parent: "game",
+      width: VW,
+      height: VH,
+      backgroundColor: "#111111",
+      scene: [MainScene],
+      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+      input: { activePointers: 2 }
+    };
+
+    new Phaser.Game(config);
+  </script>
+</body>
+</html>
